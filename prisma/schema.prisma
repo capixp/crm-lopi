@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Prisma 7: NO pongas url = env(...)
+}
+
+enum Role {
+  ADMIN
+  AGENT
+}
+
+enum ChannelProvider {
+  MOCK
+  WHATSAPP
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+}
+
+enum ChannelStatus {
+  DISCONNECTED
+  CONNECTED
+  ERROR
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(AGENT)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  channelMemberships ChannelMember[]
+  messages           Message[] @relation("MessageCreatedBy")
+}
+
+model IntegrationChannel {
+  id           String          @id @default(cuid())
+  name         String
+  provider     ChannelProvider
+  status       ChannelStatus   @default(CONNECTED)
+
+  externalId   String?         @unique
+  metadata     Json?
+
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  members      ChannelMember[]
+  conversations Conversation[]
+}
+
+model ChannelMember {
+  id        String @id @default(cuid())
+
+  channelId String
+  userId    String
+
+  canRead   Boolean @default(true)
+  canWrite  Boolean @default(true)
+  isAdmin   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  channel IntegrationChannel @relation(fields: [channelId], references: [id])
+  user    User               @relation(fields: [userId], references: [id])
+
+  @@unique([channelId, userId])
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  name      String?
+  email     String?
+  phone     String?
+  handle    String?
+  externalRefs Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversations Conversation[]
+}
+
+model Conversation {
+  id              String   @id @default(cuid())
+
+  channelId       String
+  contactId       String
+
+  externalThreadId String?
+  lastMessageAt   DateTime?
+  isArchived      Boolean @default(false)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  channel         IntegrationChannel @relation(fields: [channelId], references: [id])
+  contact         Contact            @relation(fields: [contactId], references: [id])
+  messages        Message[]
+
+  @@unique([channelId, contactId])
+  @@index([channelId, lastMessageAt])
+}
+
+model Message {
+  id              String          @id @default(cuid())
+
+  conversationId  String
+  direction       MessageDirection
+  status          MessageStatus   @default(SENT)
+
+  text            String?
+  attachments     Json?
+  externalMessageId String?
+
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  createdBy       User?        @relation("MessageCreatedBy", fields: [createdById], references: [id])
+
+  @@index([conversationId, createdAt])
+}
